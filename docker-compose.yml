@@ -1,0 +1,4 @@
+services:
+  simplefs:
+    build: .
+    privileged: true
