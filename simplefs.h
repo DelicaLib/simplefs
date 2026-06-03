@@ -63,6 +63,7 @@ struct simplefs_sector_map_arg {
 
 #ifdef __KERNEL__
 #include <linux/fs.h>
+#include <linux/mutex.h>
 
 struct simplefs_sb_info {
 	uint32_t sb1_sector;
@@ -71,6 +72,8 @@ struct simplefs_sb_info {
 	uint32_t max_name_len;
 	uint32_t file_count;
 	uint32_t data_start;
+	uint32_t block_size;		/* runtime block size = device logical block size */
+	struct mutex io_lock;		/* serialises ioctl data/metadata operations */
 };
 
 struct simplefs_inode_info {
