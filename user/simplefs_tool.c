@@ -121,21 +121,57 @@ static void cmd_erase(const char *mountpoint)
 	close(fd);
 }
 
+static long count_files(const char *mountpoint)
+{
+	DIR *d = opendir(mountpoint);
+	struct dirent *e;
+	long n = 0;
+
+	if (!d) {
+		perror("opendir");
+		return -1;
+	}
+	while ((e = readdir(d)))
+		if (e->d_type == DT_REG)
+			n++;
+	closedir(d);
+	return n;
+}
+
 static void cmd_hashes(const char *mountpoint)
 {
-	int fd = open_file(mountpoint);
-	struct simplefs_hash_entry entries[4096];
+	int fd;
+	long n;
+	struct simplefs_hash_entry *entries;
 	struct simplefs_hashes_arg arg;
 	uint32_t i;
 
-	if (fd < 0) return;
+	/* Size the buffer to the actual number of files (no fixed limit). */
+	n = count_files(mountpoint);
+	if (n < 0)
+		return;
+	if (n == 0) {
+		printf("No files.\n");
+		return;
+	}
 
-	memset(entries, 0, sizeof(entries));
+	fd = open_file(mountpoint);
+	if (fd < 0)
+		return;
+
+	entries = calloc((size_t)n, sizeof(*entries));
+	if (!entries) {
+		perror("calloc");
+		close(fd);
+		return;
+	}
+
 	arg.entries = entries;
-	arg.count   = 4096;
+	arg.count   = (uint32_t)n;
 
 	if (ioctl(fd, SIMPLEFS_IOC_GET_HASHES, &arg) < 0) {
 		perror("ioctl GET_HASHES");
+		free(entries);
 		close(fd);
 		return;
 	}
@@ -144,6 +180,7 @@ static void cmd_hashes(const char *mountpoint)
 		printf("%-12s  file_index=%-4u  crc32=0x%08x\n",
 		       entries[i].name, entries[i].file_index, entries[i].hash);
 
+	free(entries);
 	close(fd);
 }
 
@@ -186,9 +223,17 @@ int main(int argc, char *argv[])
 	} else if (strcmp(cmd, "hashes") == 0) {
 		cmd_hashes(mountpoint);
 	} else if (strcmp(cmd, "sectors") == 0) {
+		char *end;
+		unsigned long n;
+
 		if (argc < 4) usage(argv[0]);
-		uint32_t n = (uint32_t)atoi(argv[3]);
-		cmd_sectors(mountpoint, n);
+		errno = 0;
+		n = strtoul(argv[3], &end, 10);
+		if (errno != 0 || end == argv[3] || *end != '\0') {
+			fprintf(stderr, "invalid file index: %s\n", argv[3]);
+			return 1;
+		}
+		cmd_sectors(mountpoint, (uint32_t)n);
 	} else {
 		usage(argv[0]);
 	}
